@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kameranın fiş fotoğrafını kaydettiği geçici klasör (okunduktan sonra silinir) -->
+<paths>
+    <cache-path name="receipts" path="receipts/" />
+</paths>
