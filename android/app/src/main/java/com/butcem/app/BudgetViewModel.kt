@@ -26,6 +26,9 @@ import com.butcem.app.data.category
 import com.butcem.app.data.newId
 import com.butcem.app.data.pendingRecurringMonths
 import com.butcem.app.data.qty
+import com.butcem.app.data.Backups
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +44,8 @@ data class RatesUi(val loading: Boolean = false, val message: String? = null)
 class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = Repository(app)
     private val ratesRepo = RatesRepository(app)
+    /** Otomatik yedek: geri yükleme noktaları ve yedek klasörü */
+    val backups = Backups(app)
 
     private val _rates = MutableStateFlow(ratesRepo.cached())
     val rates: StateFlow<Rates?> = _rates.asStateFlow()
@@ -58,6 +63,9 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     val today: StateFlow<LocalDate> = _today.asStateFlow()
 
     init {
+        // Önce bugünün geri yükleme noktası (açılıştaki hâl), sonra bu ayın sabit işlemleri
+        val start = _data.value
+        viewModelScope.launch(Dispatchers.IO) { runCatching { backups.dailySnapshot(start) } }
         ensureRecurring(YearMonth.now())
     }
 
@@ -70,6 +78,34 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     /** Uygulama arka plana geçerken bekleyen kaydı hemen diske yazar */
     fun flush() = repo.flush()
 
+    /* ---------- geri al ---------- */
+
+    // Son geri alınabilir işlemden önceki ve sonraki veri. Arada başka değişiklik olduysa (after değiştiyse) geri alınmaz,
+    // yoksa sonradan yapılan değişiklik de kaybolurdu.
+    private var undoBefore: BudgetData? = null
+    private var undoAfter: BudgetData? = null
+
+    private fun markUndo(before: BudgetData) {
+        undoBefore = before
+        undoAfter = _data.value
+    }
+
+    private fun undoable(f: (BudgetData) -> BudgetData) {
+        val before = _data.value
+        update(f)
+        markUndo(before)
+    }
+
+    /** @return geri alındıysa true; arada başka değişiklik yapıldıysa false */
+    fun undo(): Boolean {
+        val before = undoBefore ?: return false
+        val ok = _data.value === undoAfter
+        undoBefore = null
+        undoAfter = null
+        if (ok) update { before }
+        return ok
+    }
+
     /** Uygulama öne geldiğinde çağrılır: gün/ay değiştiyse ekranı ve sabit işlemleri günceller. */
     fun refreshDay() {
         val now = LocalDate.now()
@@ -77,6 +113,8 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             val wasOnCurrentMonth = _month.value == YearMonth.from(_today.value)
             _today.value = now
             if (wasOnCurrentMonth) _month.value = YearMonth.from(now)
+            val d = _data.value // yeni günün geri yükleme noktası
+            viewModelScope.launch(Dispatchers.IO) { runCatching { backups.dailySnapshot(d, now) } }
         }
         ensureRecurring(YearMonth.from(now))
     }
@@ -135,7 +173,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    fun deleteRecurring(id: String) = update { d -> d.copy(recurring = d.recurring.filterNot { it.id == id }) }
+    fun deleteRecurring(id: String) = undoable { d -> d.copy(recurring = d.recurring.filterNot { it.id == id }) }
 
     /* ---------- gelir / gider ---------- */
 
@@ -183,7 +221,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** allInstallments: taksitli alışverişin bütün taksitlerini siler */
-    fun deleteTx(id: String, allInstallments: Boolean = false) = update { d ->
+    fun deleteTx(id: String, allInstallments: Boolean = false) = undoable { d ->
         val group = if (allInstallments) d.expenses.firstOrNull { it.id == id }?.inst?.id else null
         d.copy(
             incomes = d.incomes.filterNot { it.id == id },
@@ -215,7 +253,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Kartı siler; harcamalar kalır, sadece kart bilgisi ve son ödeme hatırlatması kalkar */
-    fun deleteCard(id: String) = update { d ->
+    fun deleteCard(id: String) = undoable { d ->
         d.copy(
             cards = d.cards.filterNot { it.id == id },
             reminders = d.reminders.filterNot { it.cardId == id },
@@ -244,13 +282,34 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
     fun exportJson(): String = BudgetJson.encode(_data.value)
 
     fun importJson(text: String): Boolean = try {
-        val imported = BudgetJson.decode(text)
-        update { _ -> imported }
-        ensureRecurring(YearMonth.now())
+        restore(BudgetJson.decode(text))
         true
     } catch (e: Exception) {
         false
     }
+
+    /** Veriyi verilen hâle döndürür (yedekten / geri yükleme noktasından); hemen ardından "Geri al" ile vazgeçilebilir */
+    fun restore(d: BudgetData) {
+        val before = _data.value
+        update { _ -> d }
+        ensureRecurring(YearMonth.now())
+        markUndo(before)
+    }
+
+    /** Günün geri yükleme noktası (yoksa) + seçili klasöre yedek (veri değiştiyse). Arka planda çalışır. */
+    fun autoBackup() {
+        val d = _data.value
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { backups.dailySnapshot(d) }
+            runCatching { backups.toFolder(d) }
+        }
+    }
+
+    /** "Şimdi yedekle": seçili klasöre hemen yazar */
+    suspend fun backupNow(): Backups.Result = withContext(Dispatchers.IO) { backups.toFolder(_data.value, force = true) }
+
+    /** Elle yedek dosyası kaydedildi */
+    fun markManualBackup() = backups.markManual(_data.value)
 
     fun exportCsv(): String {
         val d = _data.value
@@ -268,7 +327,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun csvAmount(v: Double) = String.format(Locale.US, "%.2f", v).replace('.', ',')
 
-    fun reset() = update { _ -> BudgetData() }
+    fun reset() = undoable { _ -> BudgetData() }
 
     /* ---------- kurlar ---------- */
 
@@ -330,7 +389,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
         d.copy(reminders = if (d.reminders.any { it.id == r.id }) d.reminders.map { if (it.id == r.id) r else it } else d.reminders + r)
     }
 
-    fun deleteReminder(id: String) = update { d -> d.copy(reminders = d.reminders.filterNot { it.id == id }) }
+    fun deleteReminder(id: String) = undoable { d -> d.copy(reminders = d.reminders.filterNot { it.id == id }) }
 
     fun reopenReminder(id: String) = update { d ->
         d.copy(reminders = d.reminders.map { if (it.id == id) it.copy(done = false, doneAt = null) else it })
@@ -365,7 +424,7 @@ class BudgetViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val label = r.title + if (r.person.isNotBlank() && !r.title.contains(r.person)) " (${r.person})" else ""
-        update { d ->
+        undoable { d ->
             var nd = d.copy(reminders = d.reminders.map { if (it.id == id) updated else it })
             if (book && tl != null && tl > 0) {
                 val v = Math.round(tl * 100) / 100.0

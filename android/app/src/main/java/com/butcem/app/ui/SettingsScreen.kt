@@ -44,15 +44,55 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.butcem.app.data.Backups
+import com.butcem.app.data.Fmt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit) {
+fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit, undoMsg: (String) -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var pendingImport by remember { mutableStateOf<String?>(null) }
+    var pendingSnap by remember { mutableStateOf<Backups.Snapshot?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+
+    // Otomatik yedek durumu
+    var folderName by remember { mutableStateOf(vm.backups.folderName()) }
+    var last by remember { mutableStateOf(vm.backups.last()) }
+    var busy by remember { mutableStateOf(false) }
+    var snaps by remember { mutableStateOf<List<Backups.Snapshot>>(emptyList()) }
+    LaunchedEffect(Unit) { snaps = withContext(Dispatchers.IO) { vm.backups.snapshots() } }
+
+    fun backupNow() {
+        busy = true
+        scope.launch {
+            val r = vm.backupNow()
+            busy = false
+            last = vm.backups.last()
+            msg(when (r) {
+                Backups.Result.OK -> "✓ Yedek \"$folderName\" klasörüne kaydedildi"
+                Backups.Result.NO_ACCESS -> "Klasöre yazılamadı (silinmiş ya da izin kalkmış olabilir). Klasörü yeniden seç."
+                else -> "Önce bir yedek klasörü seç"
+            })
+        }
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching { vm.backups.setFolder(uri) }
+            .onSuccess { folderName = vm.backups.folderName(); backupNow() }
+            .onFailure { msg("Bu klasör kullanılamıyor, başka bir klasör seç") }
+    }
     val today = LocalDate.now().toString()
     var canNotify by remember { mutableStateOf(Notifier.canNotify(ctx)) }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -60,14 +100,14 @@ fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit)
         if (ok) { Notifier.showTest(ctx); msg("Bildirimler açıldı ✓") } else msg("İzin verilmedi. Telefon ayarlarından açabilirsin.")
     }
 
-    fun writeTo(uri: android.net.Uri?, text: String, ok: String) {
-        if (uri == null) return
-        runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
-            .onSuccess { msg(ok) }.onFailure { msg("Dosya kaydedilemedi") }
+    fun writeTo(uri: android.net.Uri?, text: String, ok: String): Boolean {
+        if (uri == null) return false
+        return runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }
+            .onSuccess { msg(ok) }.onFailure { msg("Dosya kaydedilemedi") }.isSuccess
     }
 
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
-        writeTo(it, vm.exportJson(), "Yedek kaydedildi ✓")
+        if (writeTo(it, vm.exportJson(), "Yedek kaydedildi ✓")) { vm.markManualBackup(); last = vm.backups.last() }
     }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) {
         writeTo(it, vm.exportCsv(), "CSV kaydedildi ✓")
@@ -114,7 +154,7 @@ fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit)
         }
         item {
             SectionCard("💾 Yedekleme") {
-                Muted("Verilerin yalnızca bu telefonda saklanır ve Android'in otomatik yedeklemesiyle Google hesabına da yedeklenir. Telefon değiştirirken elle yedek almak en garantisi.")
+                Muted("Verilerin yalnızca bu telefonda saklanır. Son yedek: ${lastLabel(last)}")
                 Spacer(Modifier.height(4.dp))
                 Muted("Yedek dosyası web sürümüyle aynı biçimdedir: web'den indirdiğin yedeği buraya, buradakini web'e yükleyebilirsin.")
                 Spacer(Modifier.height(12.dp))
@@ -127,6 +167,43 @@ fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit)
                     }
                     FilledTonalButton(onClick = { exportCsv.launch("butcem-$today.csv") }, modifier = Modifier.fillMaxWidth()) {
                         Text("📄  Excel için CSV")
+                    }
+                }
+
+                SubTitle("Otomatik yedek")
+                val name = folderName
+                if (name != null) {
+                    Text("📁 $name klasörüne, veri değiştikçe günde bir dosya yazılıyor (son ${Backups.KEEP_FILES} gün tutulur). Uygulama silinse de dosyalar telefonda kalır.", fontSize = 14.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { backupNow() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Yedekleniyor…" else "Şimdi yedekle") }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(onClick = { pickFolder.launch(null) }, modifier = Modifier.weight(1f)) { Text("Klasörü değiştir") }
+                            TextButton(onClick = {
+                                vm.backups.clearFolder(); folderName = null
+                                msg("Otomatik yedek kapatıldı (klasördeki dosyalar duruyor)")
+                            }, modifier = Modifier.weight(1f)) { Text("Kapat", color = BadRed) }
+                        }
+                    }
+                } else {
+                    Muted("Bir klasör seç (ör. Belgeler › Bütçem). Uygulamadan çıktığında, veri değiştiyse yedek oraya kendiliğinden kaydedilir. Telefon kaybolursa diye bu klasörü ara ara bilgisayara ya da Drive'a da kopyalayabilirsin.")
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { pickFolder.launch(null) }, modifier = Modifier.fillMaxWidth()) { Text("📁  Yedek klasörü seç") }
+                }
+                Spacer(Modifier.height(6.dp))
+                Muted("Telefonun Google yedeklemesi açıksa uygulama verileri Google hesabına da yedeklenir (Gemini anahtarı hariç).")
+
+                SubTitle("Geri yükleme noktaları")
+                Muted("Her gün ilk açılışta verinin o anki hâli telefonda saklanır (son ${Backups.KEEP_SNAPSHOTS} gün). Yanlışlıkla bir şey silersen ya da yanlış yedek yüklersen buradan dönebilirsin.")
+                Spacer(Modifier.height(4.dp))
+                if (snaps.isEmpty()) Muted("Henüz geri yükleme noktası yok.")
+                snaps.forEach { s ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${Fmt.dayLabel(s.day)} · ${timeOf(s.savedAt)}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Muted("${s.expenses} gider, ${s.incomes} gelir, ${s.reminders} hatırlatma")
+                        }
+                        TextButton(onClick = { pendingSnap = s }) { Text("Geri yükle") }
                     }
                 }
             }
@@ -142,7 +219,7 @@ fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit)
         }
         item {
             Muted(
-                "Bütçem 1.3 · ${data.expenses.size} gider, ${data.incomes.size} gelir, ${data.reminders.size} hatırlatma",
+                "Bütçem 1.4 ·${data.expenses.size} gider, ${data.incomes.size} gelir, ${data.reminders.size} hatırlatma",
                 Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
@@ -155,24 +232,58 @@ fun SettingsScreen(data: BudgetData, vm: BudgetViewModel, msg: (String) -> Unit)
             text = { Text("Telefondaki mevcut verilerin yedekteki verilerle değiştirilecek.") },
             confirmButton = {
                 TextButton(onClick = {
-                    msg(if (vm.importJson(text)) "Yedek yüklendi ✓" else "Geçersiz yedek dosyası")
+                    if (vm.importJson(text)) undoMsg("Yedek yüklendi ✓") else msg("Geçersiz yedek dosyası")
                     pendingImport = null
                 }) { Text("Yükle") }
             },
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Vazgeç") } },
         )
     }
+    pendingSnap?.let { s ->
+        AlertDialog(
+            onDismissRequest = { pendingSnap = null },
+            title = { Text("Geri yüklensin mi?") },
+            text = { Text("Veriler ${Fmt.dayLabel(s.day)} ${timeOf(s.savedAt)} hâline döner, sonraki değişiklikler gider. Hemen ardından \"Geri al\" ile vazgeçebilirsin.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingSnap = null
+                    scope.launch {
+                        val d = withContext(Dispatchers.IO) { runCatching { vm.backups.load(s) }.getOrNull() }
+                        if (d == null) msg("Bu geri yükleme noktası okunamadı") else { vm.restore(d); undoMsg("Geri yüklendi ✓") }
+                    }
+                }) { Text("Geri yükle") }
+            },
+            dismissButton = { TextButton(onClick = { pendingSnap = null }) { Text("Vazgeç") } },
+        )
+    }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Tüm veriler silinsin mi?") },
-            text = { Text("Bütün gelir, gider, limit ve sabit işlemler kalıcı olarak silinir. Bu işlem geri alınamaz. Önce yedek almak isteyebilirsin.", textAlign = TextAlign.Start) },
+            text = { Text("Bütün gelir, gider, limit ve sabit işlemler silinir. Önce yedek almak isteyebilirsin.", textAlign = TextAlign.Start) },
             confirmButton = {
-                TextButton(onClick = { vm.reset(); confirmReset = false; msg("Tüm veriler silindi") }) { Text("Sil", color = BadRed) }
+                TextButton(onClick = { vm.reset(); confirmReset = false; undoMsg("Tüm veriler silindi") }) { Text("Sil", color = BadRed) }
             },
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Vazgeç") } },
         )
     }
+}
+
+@Composable
+private fun SubTitle(text: String) {
+    Spacer(Modifier.height(16.dp))
+    Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    Spacer(Modifier.height(4.dp))
+}
+
+private fun timeOf(ms: Long): String =
+    Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+
+/** "Bugün 14:20 · klasöre otomatik" */
+private fun lastLabel(last: Pair<Long, String>?): String {
+    if (last == null) return "henüz alınmadı"
+    val day = Instant.ofEpochMilli(last.first).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+    return "${Fmt.dayLabel(day)} ${timeOf(last.first)} · " + if (last.second == "klasor") "klasöre otomatik" else "dosya kaydedildi"
 }
 
 /** Yapay zekâ ile fiş okuma: Gemini API anahtarı (sadece bu telefonda saklanır, yedeğe girmez) */

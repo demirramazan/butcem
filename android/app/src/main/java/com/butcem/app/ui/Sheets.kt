@@ -328,8 +328,9 @@ fun TxSheet(
             if (!income) receipt?.let { rc -> ReceiptDetailCard(rc, startOpen = initial == null) { receipt = null } }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onDelete != null) {
+                    // Taksitte "hepsi mi, bu mu" sorulur; tek işlem onaysız silinir (ardından "Geri al" çıkar)
                     OutlinedButton(
-                        onClick = { confirmDelete = true },
+                        onClick = { if (inst != null) confirmDelete = true else onDelete(false) },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BadRed),
                         modifier = Modifier.width(100.dp),
                     ) { Text("Sil") }
@@ -363,28 +364,19 @@ fun TxSheet(
         ) { DatePicker(state = dp) }
     }
 
-    if (confirmDelete && onDelete != null) {
-        if (inst != null) {
-            AlertDialog(
-                onDismissRequest = { confirmDelete = false },
-                title = { Text("Taksitli alışveriş") },
-                text = { Text("Toplam ${Fmt.money(inst.total)} · ${inst.of} taksit. Hepsini mi, sadece bu taksiti mi silmek istersin?") },
-                confirmButton = {
-                    Column(horizontalAlignment = Alignment.End) {
-                        TextButton(onClick = { confirmDelete = false; onDelete(true) }) { Text("Tüm taksitleri sil", color = BadRed) }
-                        TextButton(onClick = { confirmDelete = false; onDelete(false) }) { Text("Sadece bu taksiti (${inst.no}/${inst.of}) sil") }
-                        TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") }
-                    }
-                },
-            )
-        } else {
-            AlertDialog(
-                onDismissRequest = { confirmDelete = false },
-                title = { Text("İşlem silinsin mi?") },
-                confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete(false) }) { Text("Sil", color = BadRed) } },
-                dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") } },
-            )
-        }
+    if (confirmDelete && onDelete != null && inst != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Taksitli alışveriş") },
+            text = { Text("Toplam ${Fmt.money(inst.total)} · ${inst.of} taksit. Hepsini mi, sadece bu taksiti mi silmek istersin?") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { confirmDelete = false; onDelete(true) }) { Text("Tüm taksitleri sil", color = BadRed) }
+                    TextButton(onClick = { confirmDelete = false; onDelete(false) }) { Text("Sadece bu taksiti (${inst.no}/${inst.of}) sil") }
+                    TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") }
+                }
+            },
+        )
     }
 }
 
@@ -422,7 +414,6 @@ fun RecurringSheet(
     var cat by remember { mutableStateOf(initial?.cat ?: "kira") }
     var day by remember { mutableStateOf((initial?.day ?: LocalDate.now().dayOfMonth).toString()) }
     var error by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -457,7 +448,7 @@ fun RecurringSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onDelete != null) {
                     OutlinedButton(
-                        onClick = { confirmDelete = true },
+                        onClick = onDelete, // onaysız; ardından "Geri al" çıkar
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = BadRed),
                         modifier = Modifier.width(100.dp),
                     ) { Text("Sil") }
@@ -472,16 +463,6 @@ fun RecurringSheet(
                 }, modifier = Modifier.weight(1f)) { Text("Kaydet", fontWeight = FontWeight.Bold) }
             }
         }
-    }
-
-    if (confirmDelete && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Sabit işlem silinsin mi?") },
-            text = { Text("Geçmiş aylara eklenmiş kayıtlar silinmez, sadece bundan sonra eklenmez.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Sil", color = BadRed) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") } },
-        )
     }
 }
 

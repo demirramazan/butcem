@@ -371,7 +371,6 @@ fun ReminderSheet(
     var cat by remember { mutableStateOf(initial?.cat ?: Rem.defaultCat(presetKind, presetTitle)) }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
     val isMoney = kind == "debt" || kind == "receivable"
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
@@ -437,7 +436,7 @@ fun ReminderSheet(
             }
             error?.let { Text(it, color = BadRed, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (onDelete != null) OutlinedButton(onClick = { confirmDelete = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = BadRed)) { Text("Sil") }
+                if (onDelete != null) OutlinedButton(onClick = onDelete, colors = ButtonDefaults.outlinedButtonColors(contentColor = BadRed)) { Text("Sil") }
                 if (onReopen != null && initial?.done == true) OutlinedButton(onClick = onReopen) { Text("Yeniden aç") }
                 Button(onClick = {
                     val t = title.trim().ifBlank {
@@ -461,15 +460,6 @@ fun ReminderSheet(
                 }, modifier = Modifier.weight(1f)) { Text("Kaydet", fontWeight = FontWeight.Bold) }
             }
         }
-    }
-    if (confirmDelete && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Hatırlatma silinsin mi?") },
-            text = { Text("Bütçeye eklenmiş ödemeler silinmez.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Sil", color = BadRed) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") } },
-        )
     }
 }
 
@@ -594,7 +584,6 @@ fun CardSheet(
     var due by remember { mutableStateOf(initial?.due ?: 20) }
     var remind by remember { mutableStateOf(initial == null || hasReminder) }
     var error by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -617,22 +606,13 @@ fun CardSheet(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onDelete != null) {
-                    OutlinedButton(onClick = { confirmDelete = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = BadRed)) { Text("Sil") }
+                    OutlinedButton(onClick = onDelete, colors = ButtonDefaults.outlinedButtonColors(contentColor = BadRed)) { Text("Sil") }
                 }
                 Button(onClick = {
                     if (name.isBlank()) error = "Kartına bir ad ver (ör. Bonus)" else onSave(name.trim(), cut, due, remind)
                 }, modifier = Modifier.weight(1f)) { Text("Kaydet", fontWeight = FontWeight.Bold) }
             }
         }
-    }
-    if (confirmDelete && onDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Kart silinsin mi?") },
-            text = { Text("Harcamaların silinmez, sadece kart bilgisi ve son ödeme hatırlatması kalkar.") },
-            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Sil", color = BadRed) } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Vazgeç") } },
-        )
     }
 }
 

@@ -14,8 +14,8 @@ android {
         applicationId = "com.butcem.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
 
         // Telefonlar ARM işlemcili: yazı tanıma modelini sadece bunlar için paketle (APK ~yarı boyut)
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -66,6 +66,9 @@ dependencies {
 
     // Fiş okuma: Google ML Kit yazı tanıma (model uygulamanın içinde, internetsiz çalışır)
     implementation("com.google.mlkit:text-recognition:16.0.1")
+
+    // Otomatik yedek: kullanıcının seçtiği klasöre dosya yazmak için
+    implementation("androidx.documentfile:documentfile:1.1.0")
 
     // Hatırlatma bildirimleri: her gün kontrol eden arka plan görevi
     implementation("androidx.work:work-runtime-ktx:2.10.1")

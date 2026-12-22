@@ -26,7 +26,10 @@
 - **Grafikler**: kategori dağılımı (halka grafik) ve günlük harcama çubukları.
 - **İşlem listesi**: güne göre gruplu, arama ve kategori filtresi; dokununca düzenle/sil.
 - **Ay ay gezinme**: geçmiş ayları incele, gelecek aya plan yap.
-- **Yedekleme**: JSON yedek al/yükle, Excel için CSV dışa aktar.
+- **Yedekleme**: JSON yedek al/yükle, Excel için CSV dışa aktar. **Otomatik yedek** (seçtiğin klasöre) ve
+  her gün alınan **geri yükleme noktaları** (son 14 gün).
+- **Geri al** ↩️: silme, ödeme, yedek yükleme ve sıfırlamadan sonra alttaki mesajda birkaç saniye "Geri al" çıkar.
+  Bu yüzden tek bir işlemi silerken artık onay sorulmaz.
 - **Açık / koyu tema**.
 - **Fiş okuma** 📷: fişin fotoğrafını çek, toplam tutar, tarih, mağaza, kategori ve ürünler forma dolsun.
 - **Akıllı tutar kutusu**: yazarken `45.000` biçiminde görünür, nokta tuşu ondalık virgül olur.
@@ -184,10 +187,26 @@ Kod: Android `ocr/GeminiClient.kt` + `data/GeminiParse.kt` (testler `GeminiParse
 - **Web**: Veriler tarayıcının `localStorage` alanında tutulur. **Dikkat:** tarayıcı geçmişini / site verilerini
   silersen bu veriler de silinir. Bu yüzden web sürümünde düzenli yedek al.
 
-### 2. Otomatik yedek (Android)
-`android:allowBackup="true"` açık olduğu için Android, uygulama verisini **Google hesabına otomatik yedekler**
-(Google Drive, günde bir kez, şarjdayken ve Wi-Fi'deyken). Yeni telefona aynı Google hesabıyla geçip
-uygulamayı kurduğunda verilerin geri gelir.
+### 2. Otomatik yedek
+**Geri yükleme noktaları (web + Android, kurulum gerekmez):** her gün ilk açılışta verinin o anki hâli
+uygulamanın içine kopyalanır, son 14 gün tutulur. **Ayarlar → Yedekleme → Geri yükleme noktaları**'ndan bir güne
+dönebilirsin (hemen ardından "Geri al" ile vazgeçebilirsin). Yanlış silme ya da yanlış yedek yükleme için.
+Uygulama silinirse / tarayıcı verisi temizlenirse bunlar da gider. Asıl güvence aşağıdaki klasör yedeğidir.
+
+**Klasöre otomatik yedek:**
+- **Android:** **Ayarlar → Yedek klasörü seç** (ör. Belgeler › Bütçem). Uygulamadan her çıktığında, veri değiştiyse
+  `butcem-yedek-YYYY-AA-GG.json` dosyası o klasöre yazılır (aynı gün üzerine yazar), son 10 gün tutulur.
+  Uygulama silinse de dosyalar telefonda kalır.
+- **Web (bilgisayarda Chrome / Edge):** **Ayarlar → Yedek klasörü seç**. OneDrive veya Google Drive klasörünü
+  seçersen yedek buluta da gider. Tarayıcı yeniden açıldığında yazma izni isteyebilir; Özet ekranında
+  "Şimdi yedekle" çıkar. Firefox, Safari ve telefon tarayıcıları klasöre yazamaz: 7 günden uzun süre yedek
+  alınmazsa Özet ekranında hatırlatılır.
+
+**Google hesabına yedek (Android):** telefonun Google yedeklemesi açıksa Android uygulama verisini Google hesabına
+da yedekler (günde bir kez, şarjdayken ve Wi-Fi'deyken). Yeni telefona aynı hesapla geçince verilerin geri gelir.
+Gemini anahtarı ve yedek klasörü izni bu yedeğe girmez (`res/xml/backup_rules.xml`, `data_extraction_rules.xml`).
+
+Kod: web `www/backup.js`, Android `data/Backups.kt`.
 
 ### 3. Elle yedek (en garantisi, ayda bir öneririm)
 **Ayarlar → Yedekleme → Yedek kaydet (JSON)**. Dosyayı Google Drive'a, e-postana veya bilgisayara koy.

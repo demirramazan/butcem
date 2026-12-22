@@ -13,8 +13,8 @@ Aşağıdaki öneriler **fayda / emek** oranına göre sıralandı. ⭐ = önce 
 
 | Öneri | Ne işe yarar | Emek |
 |---|---|---|
-| ⭐ **Taksitli alışveriş** | "12.000 ₺, 6 taksit" girince her aya 2.000 ₺ düşer. Kartla yapılan alışverişlerin çoğu taksitli; şu an tek ayda görünüp o ayı bozuyor. Gelecek aylara ne kadar taksit kaldığı da görünür. | Orta |
-| ⭐ **Kredi kartı hesap kesim dönemi** | Kartın kesim ve son ödeme gününü girersin; "bu dönem karta ne harcadım, ekstre ne kadar gelecek" hesaplanır, son ödeme hatırlatması kendiliğinden kurulur. | Orta |
+| ✅ **Taksitli alışveriş** (v1.3) | "12.000 ₺, 6 taksit" girince her aya 2.000 ₺ düşer. Kartla yapılan alışverişlerin çoğu taksitli; şu an tek ayda görünüp o ayı bozuyor. Gelecek aylara ne kadar taksit kaldığı da görünür. | Orta |
+| ✅ **Kredi kartı hesap kesim dönemi** (v1.3) | Kartın kesim ve son ödeme gününü girersin; "bu dönem karta ne harcadım, ekstre ne kadar gelecek" hesaplanır, son ödeme hatırlatması kendiliğinden kurulur. | Orta |
 | ⭐ **Birikimlerim (altın / döviz portföyü)** | Şu an sadece borç/alacak döviz-altın olabiliyor. Elindeki çeyrekleri, gram altını, doları ekle; güncel TL değeri ve aldığın fiyata göre kâr/zarar görünsün. | Az |
 | **Enflasyona göre karşılaştırma** | "Geçen yıl aynı ay 8.000 ₺ market, bu yıl 11.000 ₺; TÜFE'ye göre gerçek artış %X" gibi. Fiyatların mı yoksa harcamanın mı arttığını ayırır. | Orta |
 | **Fişteki ürün fiyat takibi** | Fiş detayları zaten saklanıyor: "Beyaz peynir 6 ayda 180 ₺ → 240 ₺" gibi ürün bazında fiyat geçmişi ve hangi markette daha ucuz olduğu. | Orta |
@@ -24,7 +24,7 @@ Aşağıdaki öneriler **fayda / emek** oranına göre sıralandı. ⭐ = önce 
 | Öneri | Ne işe yarar | Emek |
 |---|---|---|
 | ⭐ **Ana ekran widget'ı** (Android) | Ana ekranda "Bu ay kalan: 12.450 ₺" ve tek dokunuşla **+ Harcama / 📷 Fiş** butonları. Uygulamayı açmadan kayıt. | Orta |
-| ⭐ **Silince "Geri al"** | Yanlışlıkla silinen işlem için alttaki mesajda 5 sn "Geri al" butonu (şu an onay penceresi var ama geri dönüş yok). | Az |
+| ✅ **Silince "Geri al"** (v1.4) | Yanlışlıkla silinen işlem için alttaki mesajda 5 sn "Geri al" butonu (şu an onay penceresi var ama geri dönüş yok). | Az |
 | **Sesle ekleme** | "Markete 250 lira" de, tutar + kategori dolsun (telefonun ses tanıması, internetsiz). | Az–Orta |
 | **Sık kullanılanlar** | En çok girdiğin 4-5 harcama (ör. "Simit 20 ₺", "Otobüs 27 ₺") tek dokunuşla eklenir. | Az |
 | **Banka SMS'lerinden öneri** (Android) | Bankanın "kartınızdan 450,00 TL harcama" SMS'i gelince "Eklensin mi?" bildirimi. SMS izni gerektirir; isteğe bağlı olmalı. | Orta–Yüksek |
@@ -52,7 +52,7 @@ Aşağıdaki öneriler **fayda / emek** oranına göre sıralandı. ⭐ = önce 
 
 | Öneri | Ne işe yarar | Emek |
 |---|---|---|
-| ⭐ **Otomatik yedek** | Haftada bir yedeğin telefonda bir klasöre (ya da Google Drive'a) kendiliğinden kaydedilmesi. Şu an elle yedek gerekiyor; unutulursa telefon değişiminde veri gidebilir. | Az–Orta |
+| ✅ **Otomatik yedek** (v1.4) | Haftada bir yedeğin telefonda bir klasöre (ya da Google Drive'a) kendiliğinden kaydedilmesi. Şu an elle yedek gerekiyor; unutulursa telefon değişiminde veri gidebilir. | Az–Orta |
 | **Uygulama kilidi** | Açılışta parmak izi / yüz / PIN. Bütçe kişisel bilgi. | Az |
 | **Telefon ↔ bilgisayar otomatik eşitleme** | Google Drive'daki gizli uygulama klasörü üzerinden; sunucu kurmadan. Eşle ortak bütçeye de temel olur. | Yüksek |
 | **Gemini anahtarını şifreli saklama** | Android Keystore ile; telefon yedeğinden anahtar okunamaz. | Az |
@@ -69,7 +69,7 @@ Aşağıdaki öneriler **fayda / emek** oranına göre sıralandı. ⭐ = önce 
 
 ## 7. Teknik altyapı (görünmez ama önemli)
 
-- **Git ile sürüm takibi**: proje şu an git deposu değil. Her değişiklik kaydedilirse bir hata çıktığında geri dönmek kolaylaşır. Önerim: hemen başlatmak.
+- ✅ **Git ile sürüm takibi**: yapıldı, kod GitHub'da (demirramazan/butcem).
 - **Kendi imza anahtarı**: release APK şu an debug anahtarıyla imzalı. Play Store'a koymak ya da ileride güncellemelerin sorunsuz kurulması için kalıcı bir anahtar oluşturulmalı (kaybedilmemeli!).
 - **Veri büyüyünce veritabanı**: yıllarca kullanımda (binlerce işlem + fiş detayları) JSON dosyası yerine SQLite/Room daha hızlı olur. Şimdilik gerek yok; ~5.000 işlemden sonra düşünülebilir.
 - **Web ve Android ortak mantık**: fiş çözümleme, devir, hatırlatma hesapları iki yerde ayrı yazılı. Bir yerde düzeltilen hata diğerinde unutulabiliyor. Uzun vadede Kotlin Multiplatform ile tek kod.

@@ -187,6 +187,13 @@ main { max-width: 760px; margin: 0 auto; padding: 0 14px; }
 #toast { position: fixed; left: 50%; bottom: calc(150px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 30;
   background: #1f2240; color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: .25s; max-width: 90vw; text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.act.show { pointer-events: auto; display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 8px 8px 16px; }
+.toast-act { background: none; border: 0; color: #a5b4fc; font: inherit; font-weight: 700; padding: 6px 10px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.toast-act:hover { background: rgba(255,255,255,.1); }
+.tipbtns { margin-top: 8px; align-items: center; }
+.tipbtns .btn { padding: 8px 12px; font-size: 13px; }
+.hrow.snap { align-items: center; }
+.hrow.snap small { display: block; margin-left: 0; }
 
 /* ---------- hatırlatmalar ---------- */
 .small { font-size: 12.5px; }

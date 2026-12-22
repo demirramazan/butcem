@@ -21,8 +21,10 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,6 +88,15 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
     val scope = rememberCoroutineScope()
     val msg: (String) -> Unit = { m ->
         scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(m) }
+    }
+    // Silme gibi işlemlerden sonra: mesajın yanında birkaç saniye "Geri al" butonu
+    val undoMsg: (String) -> Unit = { m ->
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar(m, actionLabel = "Geri al", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+                msg(if (vm.undo()) "Geri alındı ↩️" else "Arada başka bir değişiklik yapıldığı için geri alınamadı")
+            }
+        }
     }
 
     // Bildirime dokunarak açıldıysa ilgili sekmeye git ("hatirlat", "kurlar"…)
@@ -181,7 +192,7 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
                         msg = msg,
                     )
                     Tab.Butce -> BudgetScreen(data, st, month, vm) { editing = Editing.Rec(it) }
-                    Tab.Ayarlar -> SettingsScreen(data, vm, msg)
+                    Tab.Ayarlar -> SettingsScreen(data, vm, msg, undoMsg)
                 }
             }
         }
@@ -200,7 +211,10 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
             initial = e.tx, startAsIncome = e.tx is Income, defaultDate = vm.defaultDate(),
             onDismiss = { editing = null },
             onSave = { inc, a, c, d, n, rc, card, k -> msg(vm.saveTx(e.tx, inc, a, c, d, n, rc, card, k)); editing = null },
-            onDelete = { all -> vm.deleteTx(e.tx.id, all); editing = null; msg(if (all) "Tüm taksitler silindi" else "Silindi") },
+            onDelete = { all ->
+                vm.deleteTx(e.tx.id, all); editing = null
+                undoMsg(if (all) "Tüm taksitler silindi" else if ((e.tx as? Expense)?.inst != null) "Taksit silindi" else "Silindi")
+            },
             cards = data.cards,
             instRange = (e.tx as? Expense)?.inst?.let { i ->
                 data.expenses.filter { it.inst?.id == i.id }.map { it.date }.sorted().let { d -> if (d.isEmpty()) null else d.first() to d.last() }
@@ -214,7 +228,7 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
                 editing = null
                 msg(if (isNew) "Eklendi. Bu aydan itibaren her ay otomatik eklenecek." else "Güncellendi. Değişiklik sonraki aylara uygulanır.")
             },
-            onDelete = e.rec?.let { r -> { vm.deleteRecurring(r.id); editing = null; msg("Silindi") } },
+            onDelete = e.rec?.let { r -> { vm.deleteRecurring(r.id); editing = null; undoMsg("Sabit işlem silindi (geçmiş kayıtlar duruyor)") } },
         )
         is Editing.Rem -> ReminderSheet(
             initial = e.rem, presetKind = e.kind, presetTitle = e.title, rates = rates,
@@ -224,7 +238,7 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
                 if (tab != Tab.Kurlar && tab != Tab.Ozet) tab = Tab.Hatirlat
                 msg(if (e.rem == null) "Hatırlatma eklendi 🔔" else "Güncellendi")
             },
-            onDelete = e.rem?.let { r -> { vm.deleteReminder(r.id); editing = null; msg("Silindi") } },
+            onDelete = e.rem?.let { r -> { vm.deleteReminder(r.id); editing = null; undoMsg("Hatırlatma silindi") } },
             onReopen = e.rem?.let { r -> { vm.reopenReminder(r.id); editing = null; msg("Yeniden açıldı") } },
         )
         is Editing.CardEdit -> CardSheet(
@@ -234,7 +248,7 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
                 vm.saveCard(e.card, name, cut, due, remind); editing = null
                 msg(if (e.card == null) "Kart eklendi 💳 Harcama eklerken ödeme olarak seçebilirsin" else "Kart güncellendi")
             },
-            onDelete = e.card?.let { c -> { vm.deleteCard(c.id); editing = null; msg("Kart silindi") } },
+            onDelete = e.card?.let { c -> { vm.deleteCard(c.id); editing = null; undoMsg("Kart silindi (harcamalar duruyor)") } },
         )
         is Editing.Pay -> PaySheet(
             r = e.rem, rates = rates, today = today,
@@ -242,8 +256,7 @@ fun ButcemApp(vm: BudgetViewModel, openTab: String? = null, onTabOpened: () -> U
             onDismiss = { editing = null },
             onPay = { a, d, book ->
                 val (ok, m) = vm.payReminder(e.rem.id, a, d, book)
-                if (ok) editing = null
-                msg(m)
+                if (ok) { editing = null; undoMsg(m) } else msg(m)
             },
         )
         null -> Unit

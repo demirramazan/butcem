@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: Google hesabına yedek ve telefondan telefona aktarım. Veriler taşınır;
+     Gemini anahtarı ve yedek klasörü izni (yeni telefonda geçersiz) taşınmaz. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="gemini.xml" />
+        <exclude domain="sharedpref" path="yedek.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="gemini.xml" />
+        <exclude domain="sharedpref" path="yedek.xml" />
+    </device-transfer>
+</data-extraction-rules>

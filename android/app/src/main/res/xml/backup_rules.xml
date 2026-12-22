@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 ve öncesi: Google hesabına otomatik yedek. Veriler yedeklenir;
+     Gemini anahtarı ve yedek klasörü izni (yeni telefonda geçersiz) yedeğe girmez. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="gemini.xml" />
+    <exclude domain="sharedpref" path="yedek.xml" />
+</full-backup-content>

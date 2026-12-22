@@ -111,7 +111,20 @@ function load() {
   catch { return DEFAULT(); }
 }
 let S = load();
-const persist = () => localStorage.setItem(KEY, JSON.stringify(S));
+let saveSeq = 0; // her kayıtta artar: "Geri al" arada başka değişiklik olduysa onu da silmesin diye
+let bkT; // otomatik yedek zamanlayıcısı
+const persist = () => {
+  localStorage.setItem(KEY, JSON.stringify(S)); saveSeq++;
+  clearTimeout(bkT); bkT = setTimeout(autoBackup, 2 * 60e3); // değişiklikler biraz sonra yedek klasörüne de yazılır
+};
+
+/* Silme vb. işlemlerden sonra birkaç saniye "Geri al" butonu gösterilir.
+   before: işlemden önceki veri (JSON.stringify(S)). İşlem bitip ekran çizildikten sonra çağrılmalı. */
+let undoState = null;
+function undoable(msg, before) {
+  undoState = { before, seq: saveSeq };
+  toast(msg, { label: 'Geri al', a: 'undo' });
+}
 
 let cur = nowM();
 let tab = 'ozet';
@@ -226,6 +239,7 @@ function ozet() {
         ${next ? `<small>(${monthName(shiftMonth(cur, 1))}: ${money(next)})</small>` : ''}</div>`);
     }
   }
+  if (st.isCur) { const b = backupTip(); if (b) tips.push(b); }
   if (tips.length) h += `<section class="tips">${tips.join('')}</section>`;
 
   // Kategori dağılımı
@@ -393,13 +407,7 @@ function ayarlar() {
       : Notification.permission === 'denied' ? '<div class="muted">Tarayıcı bildirimleri engellenmiş (tarayıcı ayarlarından açabilirsin).</div>'
       : '<button class="btn" data-a="notifyperm">🔔 Tarayıcı bildirimlerini aç</button>'}
   </section>
-  <section class="card"><h2>💾 Yedekleme</h2>
-    <p class="muted">Verilerin yalnızca bu cihazda saklanır. Telefon değiştirirken veya tarayıcı verisini silmeden önce yedek al.</p>
-    <div class="btns wrap">
-      <button class="btn" data-a="export">⬇️ Yedek indir (JSON)</button>
-      <button class="btn" data-a="import">⬆️ Yedekten yükle</button>
-      <button class="btn" data-a="csv">📄 Excel için CSV</button>
-    </div></section>
+  ${backupSection()}
   <section class="card"><h2>🗑️ Sıfırla</h2><button class="btn danger" data-a="reset">Tüm verileri sil</button></section>
   <p class="muted center">Bütçem · ${S.expenses.length} gider, ${S.incomes.length} gelir, ${S.reminders.length} hatırlatma</p>`;
 }
@@ -413,7 +421,84 @@ function render() {
   $$('.tabs button, .gear').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   $('#fab').hidden = !['ozet', 'islemler', 'hatirlat'].includes(tab);
   $('#fab-scan').hidden = !(tab === 'ozet' || tab === 'islemler');
+  if (tab === 'ayarlar') fillSnaps();
   maybeRefreshRates();
+}
+
+/* ---------- otomatik yedek (backup.js) ---------- */
+const bk = { dir: null, perm: false, busy: false };
+const hasData = () => S.expenses.length + S.incomes.length + S.reminders.length > 0;
+
+/* Günün geri yükleme noktasını alır; klasör seçildiyse ve veri değiştiyse klasöre yazar.
+   force: kullanıcı "Şimdi yedekle"ye bastı (gerekirse tarayıcı izin sorar) */
+async function autoBackup(force) {
+  if (bk.busy) return;
+  bk.busy = true;
+  try {
+    const json = JSON.stringify(S), day = ymd(new Date());
+    if (hasData()) await Backup.snapshot(json, day).catch(() => {});
+    bk.dir = await Backup.folder();
+    if (!bk.dir) return;
+    if (!force && !Backup.changedSince(json)) return; // son yedekten beri değişiklik yok
+    const wasPerm = bk.perm, r = await Backup.toFolder(json, day, !!force);
+    bk.perm = r === 'perm';
+    if (force) toast(r === 'ok' ? `✓ Yedek "${bk.dir.name}" klasörüne kaydedildi` : 'Klasöre yazma izni verilmedi');
+    if ((force || wasPerm !== bk.perm) && !$('.sheet-wrap')) render();
+  } catch (e) {
+    if (force) toast('Yedek kaydedilemedi: ' + e.message);
+  } finally { bk.busy = false; }
+}
+
+/* Özet ekranında: 7 günden uzun süredir yedek yoksa (ve otomatik yedek kurulu değilse) hatırlat */
+function backupTip() {
+  if (S.expenses.length + S.incomes.length < 5) return '';
+  if (bk.perm) return `<div class="tip warn">💾 Otomatik yedek klasörüne yazmak için tarayıcı izin istiyor. <button class="link" data-a="bknow">Şimdi yedekle →</button></div>`;
+  if (bk.dir || +localStorage.getItem('butcem.bkLater') > Date.now()) return '';
+  const l = Backup.last(), days = l ? Math.floor((Date.now() - l.at) / 864e5) : 0;
+  if ((l && days < 7) || !Backup.changedSince(JSON.stringify(S))) return '';
+  return `<div class="tip warn">💾 ${l ? `Son yedeğin <b>${days} gün</b> önce alındı.` : 'Henüz hiç yedek almadın.'}
+    Verilerin sadece bu tarayıcıda; tarayıcı verisi silinirse geri gelmez.
+    <div class="btns wrap tipbtns"><button class="btn" data-a="export">⬇️ Yedek indir</button>
+    ${Backup.folderSupported ? '<button class="btn" data-a="bkfolder">📁 Otomatik yedek kur</button>' : ''}
+    <button class="link" data-a="bklater">Sonra</button></div></div>`;
+}
+
+function backupSection() {
+  const l = Backup.last();
+  const when = l ? `${dayLabel(ymd(new Date(l.at)))} ${new Date(l.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })} · ${l.how === 'klasor' ? 'klasöre otomatik' : 'dosya indirildi'}` : 'henüz alınmadı';
+  const auto = !Backup.folderSupported
+    ? `<p class="small muted">Bu tarayıcı bir klasöre kendiliğinden yazamıyor (bilgisayarda Chrome veya Edge gerekir). 7 günden uzun süre yedek alınmazsa Özet ekranında hatırlatılır. Android uygulaması ise kendisi yedek alır.</p>`
+    : bk.dir
+      ? `<p class="small">📁 <b>${esc(bk.dir.name)}</b> klasörüne, veri değiştikçe günde bir dosya yazılıyor (son 10 gün tutulur).
+          ${bk.perm ? '<br><b>Tarayıcı izin istiyor:</b> "Şimdi yedekle"ye bas.' : ''}</p>
+        <div class="btns wrap"><button class="btn" data-a="bknow">Şimdi yedekle</button><button class="btn" data-a="bkfolder">Klasörü değiştir</button><button class="btn" data-a="bkoff">Kapat</button></div>`
+      : `<p class="small muted">Bir klasör seç (ör. Belgeler, ya da OneDrive / Google Drive klasörün: böylece yedek buluta da gider). Veri değiştikçe yedek oraya kendiliğinden kaydedilir.</p>
+        <button class="btn primary" data-a="bkfolder">📁 Yedek klasörü seç</button>`;
+  return `<section class="card"><h2>💾 Yedekleme</h2>
+    <p class="muted">Verilerin yalnızca bu cihazda saklanır. Son yedek: <b>${when}</b></p>
+    <div class="btns wrap">
+      <button class="btn" data-a="export">⬇️ Yedek indir (JSON)</button>
+      <button class="btn" data-a="import">⬆️ Yedekten yükle</button>
+      <button class="btn" data-a="csv">📄 Excel için CSV</button>
+    </div>
+    <h3>Otomatik yedek</h3>${auto}
+    <h3>Geri yükleme noktaları</h3>
+    <p class="small muted">Her gün ilk açılışta verinin o anki hâli bu tarayıcıda saklanır (son 14 gün). Yanlışlıkla bir şey silersen ya da yanlış yedek yüklersen buradan dönebilirsin.</p>
+    <div id="snaps" class="small muted">Yükleniyor…</div></section>`;
+}
+
+function fillSnaps() {
+  Backup.snapshots().then(list => {
+    const el = $('#snaps'); if (!el) return;
+    if (!list.length) { el.textContent = 'Henüz geri yükleme noktası yok.'; return; }
+    el.classList.remove('muted');
+    el.innerHTML = list.map(s => {
+      let d; try { d = JSON.parse(s.json); } catch { return ''; }
+      const t = new Date(s.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="hrow snap"><span>${dayLabel(s.day)} · ${t}<small>${(d.expenses || []).length} gider, ${(d.incomes || []).length} gelir, ${(d.reminders || []).length} hatırlatma</small></span>
+        <button class="link" data-a="bksnap" data-d="${s.day}">Geri yükle</button></div>`;
+    }).join('');
+  }).catch(() => { const el = $('#snaps'); if (el) el.textContent = 'Bu tarayıcıda kullanılamıyor.'; });
 }
 
 /* ---------- fiş okuma: fotoğraftan tutar, tarih, mağaza, kategori ---------- */
@@ -644,16 +729,23 @@ const A = {
           <button class="btn" data-a="close">Vazgeç</button></div>`);
       return;
     }
-    if (!confirm('Bu işlem silinsin mi?')) return;
+    const before = JSON.stringify(S);
     S.expenses = S.expenses.filter(x => x.id !== a.dataset.id);
     S.incomes = S.incomes.filter(x => x.id !== a.dataset.id);
-    persist(); closeSheet(); render(); toast('Silindi');
+    persist(); closeSheet(); render(); undoable('Silindi', before);
   },
   delinst: a => {
     const e = S.expenses.find(x => x.id === a.dataset.id); if (!e) return closeSheet();
-    const all = !!a.dataset.all;
+    const all = !!a.dataset.all, before = JSON.stringify(S);
     S.expenses = S.expenses.filter(x => all ? !(x.inst && x.inst.id === e.inst.id) : x.id !== e.id);
-    persist(); closeSheet(); render(); toast(all ? 'Tüm taksitler silindi' : 'Taksit silindi');
+    persist(); closeSheet(); render(); undoable(all ? 'Tüm taksitler silindi' : 'Taksit silindi', before);
+  },
+  undo: () => {
+    hideToast();
+    const u = undoState; undoState = null;
+    if (!u) return;
+    if (u.seq !== saveSeq) return toast('Arada başka bir değişiklik yapıldığı için geri alınamadı');
+    S = Object.assign(DEFAULT(), JSON.parse(u.before)); persist(); applyTheme(); render(); toast('Geri alındı ↩️');
   },
   paysel: a => {
     const sh = a.closest('.sheet'); sh.dataset.card = a.dataset.c;
@@ -680,12 +772,31 @@ const A = {
     persist(); closeSheet(); render();
   },
   delrec: a => {
-    if (!confirm('Sabit işlem silinsin mi? (Geçmiş aylardaki kayıtlar kalır)')) return;
+    const before = JSON.stringify(S);
     S.recurring = S.recurring.filter(x => x.id !== a.dataset.id);
-    persist(); closeSheet(); render();
+    persist(); closeSheet(); render(); undoable('Sabit işlem silindi (geçmiş kayıtlar duruyor)', before);
   },
   theme: a => { S.theme = a.dataset.v; persist(); applyTheme(); render(); },
-  export: () => download(`butcem-yedek-${ymd(new Date())}.json`, JSON.stringify(S, null, 1), 'application/json'),
+  export: () => {
+    const json = JSON.stringify(S, null, 1);
+    download(`butcem-yedek-${ymd(new Date())}.json`, json, 'application/json');
+    Backup.mark('dosya', JSON.stringify(S)); render(); toast('Yedek dosyası indirildi ✓ Güvenli bir yerde (bulut, e-posta) saklayabilirsin');
+  },
+  bkfolder: async () => {
+    try { bk.dir = await Backup.pickFolder(); } catch { return; } // kullanıcı vazgeçti
+    await autoBackup(true);
+  },
+  bknow: () => autoBackup(true),
+  bkoff: async () => {
+    await Backup.forgetFolder(); bk.dir = null; bk.perm = false; render(); toast('Otomatik yedek kapatıldı (klasördeki dosyalar duruyor)');
+  },
+  bklater: () => { localStorage.setItem('butcem.bkLater', Date.now() + 3 * 864e5); render(); },
+  bksnap: async a => {
+    const s = await Backup.getSnap(a.dataset.d); if (!s) return;
+    if (!confirm(`Veriler ${dayLabel(s.day)} günkü hâline döndürülsün mü? Sonraki değişiklikler gider (hemen ardından "Geri al" ile vazgeçebilirsin).`)) return;
+    const before = JSON.stringify(S);
+    S = Object.assign(DEFAULT(), JSON.parse(s.json)); persist(); applyTheme(); render(); undoable('Geri yüklendi ✓', before);
+  },
   import: () => $('#file').click(),
   csv: () => {
     const rows = [['Tarih', 'Tür', 'Kategori', 'Açıklama', 'Tutar', 'Kart', 'Taksit']];
@@ -698,8 +809,9 @@ const A = {
   },
   reset: () => {
     if (!confirm('TÜM veriler silinecek. Emin misin?')) return;
-    if (!confirm('Bu işlem geri alınamaz. Önce yedek almak isteyebilirsin. Silinsin mi?')) return;
-    S = DEFAULT(); persist(); applyTheme(); render(); toast('Tüm veriler silindi');
+    if (!confirm('Önce yedek almak isteyebilirsin. Yine de silinsin mi?')) return;
+    const before = JSON.stringify(S);
+    S = DEFAULT(); persist(); applyTheme(); render(); undoable('Tüm veriler silindi', before);
   },
 };
 
@@ -710,10 +822,17 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 let toastT;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+/* act: { label, a } verilirse mesajın yanında buton çıkar (ör. Geri al) ve mesaj daha uzun kalır */
+function toast(msg, act) {
+  const t = $('#toast'); t.textContent = msg;
+  if (act) {
+    const b = Object.assign(document.createElement('button'), { className: 'toast-act', textContent: act.label });
+    b.dataset.a = act.a; t.append(b);
+  }
+  t.classList.toggle('act', !!act); t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), act ? 6000 : 2600);
 }
+function hideToast() { clearTimeout(toastT); $('#toast').classList.remove('show', 'act'); }
 function applyTheme() {
   if (S.theme === 'auto') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = S.theme;
@@ -1169,11 +1288,11 @@ Object.assign(A, {
   },
   delcard: a => {
     const c = cardOf(a.dataset.id); if (!c) return;
-    if (!confirm(`"${c.name}" silinsin mi? Harcamaların silinmez, sadece kart bilgisi ve son ödeme hatırlatması kalkar.`)) return;
+    const before = JSON.stringify(S);
     S.cards = S.cards.filter(x => x !== c);
     S.reminders = S.reminders.filter(r => r.cardId !== c.id);
     S.expenses.forEach(e => { if (e.card === c.id) delete e.card; });
-    persist(); closeSheet(); render(); toast('Kart silindi');
+    persist(); closeSheet(); render(); undoable('Kart silindi (harcamalar duruyor)', before);
   },
   remtpl: a => remForm(null, { kind: a.dataset.k, title: a.dataset.t }),
   remnew: a => { tab = 'hatirlat'; render(); remForm(null, { kind: a.dataset.k }); },
@@ -1220,8 +1339,8 @@ Object.assign(A, {
     toast(id ? 'Güncellendi' : 'Hatırlatma eklendi 🔔');
   },
   delrem: a => {
-    if (!confirm('Bu hatırlatma silinsin mi? (Harcamalara eklenmiş ödemeler silinmez)')) return;
-    S.reminders = S.reminders.filter(x => x.id !== a.dataset.id); persist(); closeSheet(); render(); toast('Silindi');
+    const before = JSON.stringify(S);
+    S.reminders = S.reminders.filter(x => x.id !== a.dataset.id); persist(); closeSheet(); render(); undoable('Hatırlatma silindi', before);
   },
   reopenrem: a => {
     const r = S.reminders.find(x => x.id === a.dataset.id); r.done = false; r.doneAt = null;
@@ -1234,6 +1353,7 @@ Object.assign(A, {
     if (book && !(amount > 0)) return amtError('Harcamalara eklemek için tutar yaz (ya da işareti kaldır)');
     const tl = r.asset && r.asset !== 'TRY' ? Rates.toTRY(amount, r.asset, sideOf(r)) : amount;
     if (book && tl == null) return toast('Kur bilgisi yok: önce Kurlar ekranından güncelle');
+    const before = JSON.stringify(S);
     r.payments = [...(r.payments || []), { date, amount, due: r.due || null }];
     if (book) {
       const label = r.title + (r.person && !r.title.includes(r.person) ? ` (${r.person})` : '');
@@ -1246,7 +1366,7 @@ Object.assign(A, {
       else msg = `Kaydedildi. Kalan: ${r.asset && r.asset !== 'TRY' ? Rates.fmtQty(Rem.remaining(r), r.asset) : money(Rem.remaining(r))}`;
     } else if (r.repeat !== 'none' && r.due) { r.due = Rem.nextDue(r); msg = `Ödendi ✓ Sonraki: ${dayLabel(r.due)}`; }
     else { r.done = true; r.doneAt = date; msg = 'Tamamlandı ✓'; }
-    persist(); closeSheet(); render(); toast(msg + (book ? ' · bütçeye eklendi' : ''));
+    persist(); closeSheet(); render(); undoable(msg + (book ? ' · bütçeye eklendi' : ''), before);
   },
   icsone: a => {
     const r = S.reminders.find(x => x.id === a.dataset.id);
@@ -1353,13 +1473,15 @@ document.addEventListener('change', e => {
       const d = JSON.parse(txt);
       if (!Array.isArray(d.expenses) || !Array.isArray(d.incomes)) throw 0;
       if (!confirm('Mevcut verilerin yedektekilerle değiştirilecek. Devam edilsin mi?')) return;
-      S = Object.assign(DEFAULT(), d); persist(); applyTheme(); render(); toast('Yedek yüklendi ✓');
+      const before = JSON.stringify(S);
+      S = Object.assign(DEFAULT(), d); persist(); applyTheme(); render(); undoable('Yedek yüklendi ✓', before);
     }).catch(() => toast('Geçersiz yedek dosyası')).finally(() => { t.value = ''; });
   }
 });
 // Gün/ay değiştiğinde (sayfa açık kalırsa) ekranı yenile; bu ayı gösteriyorsan yeni aya geç
 let seenMonth = nowM();
 document.addEventListener('visibilitychange', () => {
+  autoBackup(); // sekme kapanırken / arka plana geçerken son hâli yedekle; dönünce günün geri yükleme noktası
   if (document.hidden) return;
   if (nowM() !== seenMonth) { if (cur === seenMonth) cur = nowM(); seenMonth = nowM(); }
   if (!$('.sheet-wrap')) render();
@@ -1368,3 +1490,4 @@ document.addEventListener('visibilitychange', () => {
 applyTheme();
 render();
 notifyDue();
+autoBackup().then(() => { if (bk.dir && !$('.sheet-wrap')) render(); });

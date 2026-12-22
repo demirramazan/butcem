@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         vm.flush() // telefon uygulamayı kapatsa bile son değişiklik kaybolmasın
+        vm.autoBackup() // veri değiştiyse yedek klasörüne de yaz
     }
 
     companion object {
